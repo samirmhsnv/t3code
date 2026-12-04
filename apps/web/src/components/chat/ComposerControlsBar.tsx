@@ -20,6 +20,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
+import { ComposerQuickModelMenu } from "./ComposerQuickModelMenu";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
@@ -265,7 +266,38 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
-      {composerModelPicker}
+      <div className="relative inline-flex min-w-0 shrink">
+        <ComposerQuickModelMenu
+          activeInstanceId={
+            providerCatalogPending
+              ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
+              : selectedInstanceId
+          }
+          model={
+            providerCatalogPending
+              ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
+              : selectedModelForPickerWithCustomFallback
+          }
+          instanceEntries={providerInstanceEntries}
+          modelOptionsByInstance={modelOptionsByInstance}
+          lockedProvider={lockedProvider}
+          traits={traitsInput}
+          size={controlSize}
+          disabled={providerCatalogPending || isSendBusy}
+          triggerClassName={cn(
+            MODEL_TRIGGER_STATES,
+            composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+          )}
+          triggerSuffix={effort.suffix}
+          getModelDisabledReason={getModelDisabledReason}
+          onSelect={(instanceId, model) => onProviderModelSelect(instanceId, model)}
+          onOpenAllModels={() => onModelPickerOpenChange(true)}
+        />
+        {/* The full picker opens from "All models" or its shortcut, over the same spot. */}
+        <div inert className="pointer-events-none absolute inset-0 overflow-hidden opacity-0">
+          {composerModelPicker}
+        </div>
+      </div>
 
       <>
         {restingBlockDefs.map((def, index) => {

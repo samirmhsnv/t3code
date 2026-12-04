@@ -14,7 +14,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { projectScriptMenuLabel } from "@t3tools/shared/projectScriptsCopy";
-import { ChevronDownIcon, DownloadIcon, PlusIcon, SettingsIcon, WrenchIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  PlayIcon,
+  PlusIcon,
+  SettingsIcon,
+  WrenchIcon,
+} from "lucide-react";
 import React, { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
@@ -483,15 +490,25 @@ export default function ProjectScriptsControl({
           }
           label={isPanel ? gt`Add project script` : gt`Add action`}
         >
-          <PlusIcon className="size-3.5" />
-          <span
-            className={cn(
-              "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-              isPanel && cn("not-sr-only ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS),
-            )}
-          >
-            {isPanel ? gt`Add project script` : gt`Add action`}
-          </span>
+          {isPanel ? (
+            // A plain row in the details panel: what it is, then the action on the right.
+            <>
+              <PlayIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                {gt({ context: "thread details row: project scripts" })`Scripts`}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {gt({ context: "add a project script" })`Add`}
+              </span>
+            </>
+          ) : (
+            <>
+              <PlusIcon className="size-3.5" />
+              <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
+                {gt`Add action`}
+              </span>
+            </>
+          )}
         </SharedTooltipTrigger>
       )}
 

@@ -27,6 +27,7 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -101,6 +102,98 @@ export function ThreadDetailsUsage({
         ))}
       </div>
     </ThreadDetailsSection>
+  );
+}
+
+/** The room left on the most-used limit, from 0 to 100; null when no limit has a number. */
+function lowestRemaining(
+  resolved: ReturnType<typeof resolveThreadDetailsLimits>,
+  quotas: ReturnType<typeof resolveThreadHttpQuotas>,
+): number | null {
+  const lefts = [
+    ...(resolved?.kind === "pool"
+      ? resolved.windows.map((window) => window.remainingPercent)
+      : resolved && !resolved.limits.needsUsageAccess && limitsNotice(resolved.limits) === null
+        ? resolved.limits.windows.map((window) => remainingPercent(window))
+        : []),
+    ...quotas.map(({ window }) => remainingPercent(window)),
+  ];
+  return lefts.length === 0 ? null : Math.min(...lefts);
+}
+
+/** A ring under the composer that fills as the tightest limit is used; it opens the limit rows. */
+export function ComposerUsageRing(
+  props: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
+    readonly environmentId: EnvironmentId;
+  },
+) {
+  const gt = useGT();
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00Z`);
+  const resolved = resolveThreadDetailsLimits(
+    props.providerInstanceId,
+    props.model,
+    props.providers,
+    props.sources,
+    now,
+  );
+  const quotas = resolveThreadHttpQuotas(props.providerInstanceId, props.sources);
+  if (!resolved && quotas.length === 0) return null;
+  const left = lowestRemaining(resolved, quotas);
+  const used = left === null ? 0 : 100 - left;
+  const tone = left === null ? null : limitTone(left);
+  const circumference = 2 * Math.PI * 6;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={left === null ? gt`Usage limits` : gt`Usage limits: ${{ left }}% left`}
+            className="relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent"
+          />
+        }
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 -rotate-90">
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            fill="none"
+            strokeWidth="2"
+            className="stroke-muted-foreground/30"
+          />
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            fill="none"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={`${(used / 100) * circumference} ${circumference}`}
+            className={
+              tone === "error"
+                ? "stroke-error"
+                : tone === "warning"
+                  ? "stroke-warning"
+                  : "stroke-info"
+            }
+          />
+        </svg>
+      </PopoverTrigger>
+      <PopoverPopup side="top" align="end" width="md" padding="compact">
+        <div className="flex items-center justify-between px-2.5 pb-2">
+          <span className="text-muted-foreground text-xs">{gt`Usage limits`}</span>
+          <Link
+            to="/usage"
+            className="text-foreground text-xs hover:underline focus-visible:underline focus-visible:outline-none"
+          >
+            {gt`See all →`}
+          </Link>
+        </div>
+        <ThreadDetailsUsage {...props} />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -179,6 +272,58 @@ function UsageAccessRow({
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
+interface ContextSegment {
+  readonly id: string;
+  readonly label: string;
+  readonly tokens: number;
+  readonly swatch: string;
+}
+
+function contextPercent(tokens: number, maxTokens: number): string {
+  return `${((tokens / maxTokens) * 100).toFixed(1)}%`;
+}
+
+/** What fills the window, from the last turn's report; anything it does not itemize is "Other". */
+function contextSegments(
+  usage: ContextWindowSnapshot,
+  labels: { cached: string; input: string; output: string; other: string; used: string },
+): ContextSegment[] {
+  const cached = usage.lastCachedInputTokens ?? 0;
+  const input = Math.max(0, (usage.lastInputTokens ?? 0) - cached);
+  const output = usage.lastOutputTokens ?? 0;
+  const itemized = cached + input + output;
+  const rest = Math.max(0, usage.usedTokens - itemized);
+  return [
+    { id: "cached", label: labels.cached, tokens: cached, swatch: "bg-blue-500" },
+    { id: "input", label: labels.input, tokens: input, swatch: "bg-orange-500" },
+    { id: "output", label: labels.output, tokens: output, swatch: "bg-emerald-500" },
+    {
+      id: "other",
+      label: itemized > 0 ? labels.other : labels.used,
+      tokens: rest,
+      swatch: itemized > 0 ? "bg-amber-500" : "bg-blue-500",
+    },
+  ].filter((segment) => segment.tokens > 0);
+}
+
+function ContextLegendRow(props: {
+  readonly swatch: string;
+  readonly label: string;
+  readonly tokens: number;
+  readonly percent: string;
+}) {
+  return (
+    <>
+      <span aria-hidden className={cn("size-2.5 rounded-xs", props.swatch)} />
+      <span className="min-w-0 truncate text-muted-foreground">{props.label}</span>
+      <span className="text-end text-muted-foreground tabular-nums">
+        {formatContextWindowTokens(props.tokens)}
+      </span>
+      <span className="text-end text-foreground tabular-nums">{props.percent}</span>
+    </>
+  );
+}
+
 export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
   const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const used =
@@ -186,53 +331,106 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
   const threshold = usage.autoCompactThreshold ?? null;
-  const tick =
-    maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
-      ? (threshold / maxTokens) * 100
-      : null;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const segments = contextSegments(usage, {
+    cached: gt({ context: "context window category" })`Cached input`,
+    input: gt({ context: "context window category" })`New input`,
+    output: gt({ context: "context window category" })`Output`,
+    other: gt({ context: "context window category" })`Other`,
+    used: gt({ context: "context window category" })`Messages`,
+  });
+  const buffer =
+    maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
+      ? maxTokens - threshold
+      : 0;
+  const free = maxTokens !== null ? Math.max(0, maxTokens - usage.usedTokens - buffer) : 0;
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
-      title={gt`Context window`}
-      showHeading={false}
+      title={gt({ context: "thread details section: context window" })`Context`}
     >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt({ context: "context window row label" })`Context`}
-          fill={used}
-          tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
-          tick={tick}
-          muted
-          value={
-            maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
-              : usedTokens
-          }
-          ariaValue={used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used`}
-          tooltip={
-            <>
-              <span className="text-foreground">
-                {used !== null
-                  ? gt`Context: ${{ used }}% used`
-                  : gt`Context: ${{ usedTokens }} tokens used`}
+      <div className="grid gap-3 px-2.5 text-sm">
+        <div className="grid gap-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-foreground">
+              {used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used`}
+            </span>
+            {maxTokens !== null ? (
+              <span className="text-muted-foreground tabular-nums">
+                {`${usedTokens} / ${formatContextWindowTokens(maxTokens)}`}
               </span>
-              {maxTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
-                </span>
-              ) : null}
-              {threshold !== null && threshold > 0 ? (
-                <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m)}
-                </span>
-              ) : null}
-            </>
-          }
-        />
+            ) : null}
+          </div>
+          {maxTokens !== null ? (
+            <div
+              role="meter"
+              aria-label={gt`Context window`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={used ?? 0}
+              className="flex h-1 gap-0.5 overflow-hidden rounded-full bg-muted-foreground/20"
+            >
+              {segments.map((segment) => (
+                <span
+                  key={segment.id}
+                  className={cn("h-full shrink-0 rounded-full", segment.swatch)}
+                  style={{ width: `max(${(segment.tokens / maxTokens) * 100}%, 3px)` }}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+        {threshold !== null && threshold > 0 ? (
+          <div className="grid gap-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-foreground">{gt`Auto-compact at`}</span>
+              <span className="text-foreground tabular-nums">
+                {formatContextWindowTokens(threshold)}
+              </span>
+            </div>
+            <span className="text-muted-foreground text-sm">
+              {formatContextWindowCompactionMessage(threshold, m)}
+            </span>
+          </div>
+        ) : null}
+        {maxTokens !== null && segments.length > 0 ? (
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2">
+            {segments.map((segment) => (
+              <ContextLegendRow
+                key={segment.id}
+                swatch={segment.swatch}
+                label={segment.label}
+                tokens={segment.tokens}
+                percent={contextPercent(segment.tokens, maxTokens)}
+              />
+            ))}
+            {buffer > 0 || free > 0 ? <span className="col-span-4 h-2" aria-hidden /> : null}
+            {buffer > 0 ? (
+              <ContextLegendRow
+                swatch="bg-muted-foreground/50"
+                label={gt({ context: "context window category" })`Autocompact buffer`}
+                tokens={buffer}
+                percent={contextPercent(buffer, maxTokens)}
+              />
+            ) : null}
+            {free > 0 ? (
+              <ContextLegendRow
+                swatch="bg-muted-foreground/20"
+                label={gt({ context: "context window category" })`Free space`}
+                tokens={free}
+                percent={contextPercent(free, maxTokens)}
+              />
+            ) : null}
+          </div>
+        ) : null}
+        {maxTokens !== null ? (
+          <span className="sr-only">
+            {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+          </span>
+        ) : null}
       </div>
     </ThreadDetailsSection>
   );

@@ -22,7 +22,7 @@ import {
   useRemoteOpenState,
 } from "../../remoteOpen";
 import { useEnvironment } from "../../state/environments";
-import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
 import {
@@ -256,6 +256,8 @@ export const OpenInPicker = memo(function OpenInPicker({
   }
 
   const primaryControlLabel = compact ? gt`Open file in preferred editor` : primaryLabel;
+  // The panel names the folder, as "project · ~/parent"; the tooltip says which editor opens it.
+  const folderLabel = isPanel && openInCwd ? describeFolder(openInCwd) : null;
   const primaryControl = (
     <ThreadDetailsControl
       aria-label={primaryControlLabel}
@@ -277,7 +279,9 @@ export const OpenInPicker = memo(function OpenInPicker({
         });
       }}
     >
-      {primaryOption?.Icon ? (
+      {folderLabel !== null ? (
+        <FolderIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+      ) : primaryOption?.Icon ? (
         <primaryOption.Icon
           aria-hidden="true"
           className={cn(
@@ -296,7 +300,7 @@ export const OpenInPicker = memo(function OpenInPicker({
           isPanel && cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
         )}
       >
-        {primaryLabel}
+        {folderLabel ?? primaryLabel}
       </span>
     </ThreadDetailsControl>
   );
@@ -328,6 +332,12 @@ export const OpenInPicker = memo(function OpenInPicker({
                   variant={isPanel ? "ghost" : "outline"}
                   part="secondary"
                   panel={isPanel}
+                  {...(isPanel
+                    ? {
+                        className:
+                          "opacity-0 group-hover/details-split:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
+                      }
+                    : {})}
                 />
               }
             />
@@ -354,3 +364,16 @@ export const OpenInPicker = memo(function OpenInPicker({
     </ActionGroup>
   );
 });
+
+/** "t3code · ~/dev" for /Users/me/dev/t3code: the folder, then where it lives. */
+function describeFolder(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const separator = trimmed.lastIndexOf("/") >= 0 ? "/" : "\\";
+  const index = trimmed.lastIndexOf(separator);
+  if (index <= 0) return trimmed;
+  const parent = trimmed
+    .slice(0, index)
+    .replace(/^(?:\/Users|\/home)\/[^/]+/, "~")
+    .replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+  return `${trimmed.slice(index + 1)} · ${parent || "/"}`;
+}

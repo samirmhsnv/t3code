@@ -39,7 +39,7 @@ import stylesheet from "~/index.css?inline";
 import { environmentContextRecord } from "~/lib/composerContextRecords";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { usePromptStashStore } from "~/promptStashStore";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -258,6 +258,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    // Issue and pull request badges sit on the flat list's cards.
+    sidebarProjectFolders: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
@@ -321,19 +323,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   await userEvent.click(issueRow);
   expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linked.id}`);
   await expect.element(page.getByRole("heading", { name: liveTitle })).toBeVisible();
-  const linkedPr = page.getByRole("button", { name: /Fix keyboard shortcuts/ });
-  const issueScroller = () =>
-    linkedPr.element().closest<HTMLElement>("[data-pull-request-summary-scroll]")!;
-  const prRow = await linkedPr.findElement();
-  await expect.element(page.getByText("Reproduction step 40", { exact: true })).toBeVisible();
-  prRow.scrollIntoView({ block: "center" });
-  const issueScrollTop = issueScroller().scrollTop;
-  expect(issueScrollTop).toBeGreaterThan(0);
-  await userEvent.click(linkedPr);
-  await expect.element(linkedPr).not.toBeInTheDocument();
-  await userEvent.click(page.getByRole("button", { name: issue.key, exact: true }));
-  await vi.waitFor(() => expect(issueScroller().scrollTop).toBe(issueScrollTop));
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
+  await page.getByRole("button", { name: "Toggle thread details" }).click();
   await expect
     .element(
       page.getByRole("region", { name: "Thread details" }).getByRole("link", {
@@ -1104,117 +1095,6 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
   expect(kept).toEqual([]);
 });
 
-it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel", async () => {
-  await page.viewport(1280, 800);
-  const thread = threadWithHistory("thread-panel-shortcut", 1);
-  using _environment = installFakeEnvironment([thread]);
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  const composer = page.getByTestId("composer-editor");
-  const toggle = page.getByRole("button", { name: "Toggle right panel", exact: true });
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
-  await page.getByRole("button", { name: /^Files/ }).click();
-  await composer.click();
-  await userEvent.keyboard("{Meta>}t{/Meta}");
-  await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
-});
-
-it("Cmd+W closes the selected right-panel tabs together", async () => {
-  await page.viewport(1280, 800);
-  const thread = threadWithHistory("thread-close-selected-tabs", 1);
-  using _environment = installFakeEnvironment([thread]);
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-  const panels = useRightPanelStore.getState();
-  panels.open(threadRef, "diff");
-  panels.openFile(threadRef, "notes.md");
-  panels.openFile(threadRef, "routes.ts");
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-
-  const tab = (name: string) => page.getByRole("button", { name, exact: true });
-  await userEvent.click(tab("notes.md"), { modifiers: ["Shift"] });
-  await expect.element(tab("notes.md")).toHaveAttribute("aria-pressed", "true");
-  await userEvent.keyboard("{Meta>}w{/Meta}");
-  await expect.element(tab("notes.md")).not.toBeInTheDocument();
-  await expect.element(tab("routes.ts")).not.toBeInTheDocument();
-  await expect.element(tab("Diff")).toHaveAttribute("aria-pressed", "true");
-
-  await userEvent.keyboard("{Meta>}w{/Meta}");
-  await expect.element(tab("Diff")).not.toBeInTheDocument();
-});
-
-it("selecting a side-chat tab focuses that side chat's composer", async () => {
-  const parent = threadWithHistory("focus-parent", 1);
-  // The shell loaded by the file's first test stays; a family read serves side chats added later.
-  const sideChat = (name: string) => ({
-    ...threadWithHistory(name, 1),
-    sideChatOf: parent.id,
-    olderSettled: true as const,
-  });
-  const side = sideChat("focus-side");
-  const otherSide = sideChat("focus-other-side");
-  await page.viewport(1400, 900);
-  using _environment = installFakeEnvironment([parent, side, otherSide]);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const parentRef = scopeThreadRef(ENVIRONMENT_ID, parent.id);
-  useRightPanelStore.getState().openThread(parentRef, otherSide.id);
-  useRightPanelStore.getState().openThread(parentRef, side.id);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${parent.id}`] }),
-  );
-  await router.load();
-  await using screen = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  using _focus = { [Symbol.dispose]: startWorkspaceFocus(router) };
-  const mainEditor = screen.getByRole("textbox", { name: `Message ${parent.title}`, exact: true });
-  const sideEditor = screen.getByRole("textbox", { name: `Message ${side.title}`, exact: true });
-  await expect.element(sideEditor).toBeVisible();
-  await userEvent.click(mainEditor);
-  await userEvent.keyboard("main draft");
-
-  await userEvent.click(screen.getByRole("button", { name: otherSide.title, exact: true }));
-  const otherEditor = screen.getByRole("textbox", {
-    name: `Message ${otherSide.title}`,
-    exact: true,
-  });
-  await expect.element(otherEditor).toHaveFocus();
-  await userEvent.keyboard("other draft");
-  await expect.element(otherEditor).toHaveTextContent("other draft");
-
-  await userEvent.click(screen.getByRole("button", { name: side.title, exact: true }));
-  await expect.element(sideEditor).toHaveFocus();
-  await expect.element(mainEditor).toHaveTextContent("main draft");
-});
-
 it("a subagent tab shows its read-only bar under no header of its own", async () => {
   const parent = threadWithHistory("subagent-parent", 1);
   const subagent = {
@@ -1361,15 +1241,19 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     await userEvent.keyboard("{Enter}");
     await expect.element(image).not.toBeInTheDocument();
   };
-  // The tab opens once the start finished; until then `/side` refuses another side chat.
-  const sideChatTabs = page.getByRole("button", { name: "Side chat", exact: true });
+  // The side chat opens once the start finished; until then `/side` refuses another side chat.
+  const openSideChats = () =>
+    selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      scopeThreadRef(ENVIRONMENT_ID, thread.id),
+    ).surfaces.filter((surface) => surface.kind === "thread").length;
   const sentMessage = async (fields: Record<string, unknown>, openTabs: number) => {
     await vi.waitFor(() =>
       expect(dispatchedCommands()).toContainEqual(
         expect.objectContaining({ type: "message.dispatch", ...fields }),
       ),
     );
-    await expect.element(sideChatTabs).toHaveLength(openTabs);
+    await vi.waitFor(() => expect(openSideChats()).toBe(openTabs));
   };
 
   await sendImageToSideChat();
@@ -1438,9 +1322,11 @@ it("opening Settings without a page event closes the composer model picker and p
     router: false,
   });
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
-  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
-  if (!trigger) throw new Error("composer model picker trigger missing");
+  const trigger = document.querySelector<HTMLElement>("[data-composer-quick-model-trigger]");
+  if (!trigger) throw new Error("composer model menu trigger missing");
   await userEvent.click(trigger);
+  await page.getByRole("menuitem", { name: "More models" }).click();
+  await page.getByRole("menuitem", { name: "All models…" }).click();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toBeVisible();
 

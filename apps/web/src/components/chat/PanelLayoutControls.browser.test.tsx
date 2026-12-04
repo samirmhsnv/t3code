@@ -4,7 +4,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { getWorkspaceFocusRequestVersion, startWorkspaceFocus } from "../../lib/workspaceFocus";
-import { PanelLayoutControls } from "./PanelLayoutControls";
+import { RightPanelToggleControl } from "./PanelLayoutControls";
 
 function Workspace() {
   const [open, setOpen] = useState(true);
@@ -13,21 +13,12 @@ function Workspace() {
       <div data-workspace-area="composer">
         <input aria-label="Message main thread" />
       </div>
-      <PanelLayoutControls
-        showThreadPanelControl={false}
-        showTerminalControl={false}
-        terminalAvailable={false}
-        terminalOpen={false}
-        terminalShortcutLabel={null}
-        threadPanelOpen={false}
-        threadPanelPresentation="inline"
-        threadPanelShortcutLabel={null}
-        rightPanelAvailable
-        rightPanelOpen={open}
-        rightPanelShortcutLabel={null}
-        onToggleTerminal={() => {}}
-        onToggleThreadPanel={() => {}}
-        onToggleRightPanel={() => setOpen((value) => !value)}
+      <RightPanelToggleControl
+        available
+        open={open}
+        shortcutLabel={null}
+        unavailableLabel="Unavailable"
+        onToggle={() => setOpen((value) => !value)}
       />
       {open ? (
         <div data-workspace-area="panel">
@@ -38,7 +29,7 @@ function Workspace() {
   );
 }
 
-describe("PanelLayoutControls right panel toggle", () => {
+describe("RightPanelToggleControl", () => {
   it("focuses the chat composer when a click closes the panel from inside it", async () => {
     using _focus = {
       [Symbol.dispose]: startWorkspaceFocus({ subscribe: () => () => {} } as never),

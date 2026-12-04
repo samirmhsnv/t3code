@@ -18,12 +18,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useDiffPanelStore } from "../../diffPanelStore";
-import { type ThreadPanelPresentation } from "../../rightPanelLayout";
-import {
-  selectThreadPanelOpen,
-  type RightPanelSurface,
-  useRightPanelStore,
-} from "../../rightPanelStore";
+import { type RightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { setActivePreviewTab } from "../../previewStateStore";
 import { isBrowserSettingsReadError } from "../../browser/openFileInPreview";
@@ -51,7 +46,6 @@ interface RightPanelActionsInput {
   readonly deviceState: ReturnType<typeof useDeviceState>["state"];
   readonly deviceStateLoaded: boolean;
   readonly pullRequestPanelTarget: ReturnType<typeof threadPullRequestPanelTarget> | null;
-  readonly threadPanelPresentation: ThreadPanelPresentation;
   readonly isServerThread: boolean;
   /** A side chat pane; the main view already answers preview bus actions. */
   readonly embedded: boolean;
@@ -61,7 +55,9 @@ interface RightPanelActionsInput {
   readonly canOperatePreview: boolean;
   readonly diffOpen: boolean;
   readonly previewPanelOpen: boolean;
+  /** Whether the pane shows a surface; thread details can cover it. */
   readonly rightPanelOpen: boolean;
+  readonly detailsPaneOpen: boolean;
   readonly canMaximizeRightPanel: boolean;
   readonly rightPanelMaximized: boolean;
   readonly supportsPullRequests: boolean;
@@ -84,7 +80,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     deviceState,
     deviceStateLoaded,
     pullRequestPanelTarget,
-    threadPanelPresentation,
     isServerThread,
     embedded,
     diffAvailable,
@@ -93,6 +88,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     diffOpen,
     previewPanelOpen,
     rightPanelOpen,
+    detailsPaneOpen,
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
@@ -235,9 +231,14 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     }
   };
   const activateRightPanelSurfaceStable = useStableCallback(activateRightPanelSurface);
+  const hideDetails = () => {
+    if (activeThreadRef)
+      useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", false);
+  };
   const toggleRightPanel = () => {
     if (!activeThreadRef) return;
-    if (rightPanelOpen) {
+    if (rightPanelOpen || detailsPaneOpen) {
+      hideDetails();
       closePreviewPanel();
       return;
     }
@@ -246,21 +247,37 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     focusActivePanelTerminal(activeThreadRef);
   };
   const toggleRightPanelStable = useStableCallback(toggleRightPanel);
+  // Details and the surfaces share one pane: Details' button closes the pane, and opening it covers the surface.
   const toggleThreadPanel = () => {
     if (!activeThreadRef) return;
-    const store = useRightPanelStore.getState();
-    if (threadPanelPresentation === "inline") {
-      const open = selectThreadPanelOpen(
-        store.threadPanelVisibilityByThreadKey,
-        activeThreadRef,
-        "inline",
-      );
-      if (!open) requestWorkspaceFocus({ area: "details" });
-      else if (document.activeElement?.closest('[data-workspace-area="details"]'))
+    if (detailsPaneOpen) {
+      if (document.activeElement?.closest('[data-workspace-area="details"]'))
         requestWorkspaceContentFocus();
+      hideDetails();
+      if (rightPanelOpen) closePreviewPanel();
+      return;
     }
-    store.toggleThreadPanel(activeThreadRef, threadPanelPresentation);
+    useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", true);
+    requestWorkspaceFocus({ area: "details" });
   };
+  /** A header button for one kind of surface: shows it in the pane, or closes the pane when it already shows. */
+  const togglePaneView = (kind: "diff" | "files" | "preview") => {
+    if (!activeThreadRef) return;
+    if (detailsPaneOpen) {
+      hideDetails();
+      if (kind === "diff") addDiffSurface();
+      else if (kind === "files") addFilesSurface();
+      else if (activePreviewState.activeTabId) {
+        useRightPanelStore.getState().openBrowser(activeThreadRef, activePreviewState.activeTabId);
+        dockFloatingPreviewInPanel(activeThreadRef);
+      } else createBrowserSurface();
+      return;
+    }
+    if (kind === "diff") onToggleDiff();
+    else if (kind === "files") useRightPanelStore.getState().toggle(activeThreadRef, "files");
+    else togglePreviewPanel();
+  };
+  const togglePaneViewStable = useStableCallback(togglePaneView);
   const toggleThreadPanelStable = useStableCallback(toggleThreadPanel);
   const toggleRightPanelMaximized = () => {
     if (!activeThreadRef) return;
@@ -361,5 +378,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     toggleRightPanelMaximizedStable,
     toggleRightPanelStable,
     toggleThreadPanelStable,
+    togglePaneViewStable,
   };
 }

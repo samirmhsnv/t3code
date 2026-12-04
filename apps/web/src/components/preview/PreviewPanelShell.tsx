@@ -26,6 +26,8 @@ interface PreviewPanelShellProps {
   workspaceLabel?: string;
   mode: PreviewPanelMode;
   maximized?: boolean;
+  /** Starts the left border under the top bar, so it meets the header's bottom border. */
+  borderBelowHeader?: boolean;
   inlineSize?: PreviewPanelInlineSize;
   open?: boolean;
   /** Resolve the return target after unmount, when controls hidden by the panel are visible again. */
@@ -193,7 +195,9 @@ function PreviewPanelShellFrame(
           ? maximized
             ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
               "flex-1"
-            : "shrink-0 border-l border-border"
+            : props.borderBelowHeader
+              ? "shrink-0 before:pointer-events-none before:absolute before:top-(--workspace-topbar-height) before:bottom-0 before:left-0 before:w-px before:bg-border"
+              : "shrink-0 border-l border-border"
           : "w-full",
         collapsible &&
           "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",

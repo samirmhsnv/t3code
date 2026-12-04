@@ -1119,6 +1119,7 @@ export function PreviewView({
             recentEntries={recentHistoryEntries}
             onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
             onOpenUrl={(next) => void handleOpenServerUrl(next)}
+            belowControlBar={Boolean(runtimeTabId && snapshot && isServerTab)}
           />
         ) : null}
         {snapshot && desktopOverlay ? (

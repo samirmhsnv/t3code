@@ -37,11 +37,11 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 // Narrow sidebars at the largest interface font: Woke, Snooze and Settle outgrow the row,
 // so the buttons sit wherever the Woke label pushes them.
 it.each([
-  { row: "sidebar-row-card", boringSidebarEnabled: false, sidebarWidth: 208 },
-  { row: "sidebar-row-folder", boringSidebarEnabled: true, sidebarWidth: 224 },
+  { row: "sidebar-row-card", sidebarProjectFolders: false, sidebarWidth: 208 },
+  { row: "sidebar-row-folder", sidebarProjectFolders: true, sidebarWidth: 224 },
 ])(
   "keeps the snooze menu open on a crowded Woke $row",
-  async ({ row: rowTestId, boringSidebarEnabled, sidebarWidth }) => {
+  async ({ row: rowTestId, sidebarProjectFolders, sidebarWidth }) => {
     await page.viewport(1400, 900);
     localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
     document.documentElement.style.fontSize = `${MAX_INTERFACE_FONT_SIZE}px`;
@@ -53,7 +53,7 @@ it.each([
     using _environment = installFakeEnvironment([thread]);
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
-      boringSidebarEnabled,
+      sidebarProjectFolders,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));

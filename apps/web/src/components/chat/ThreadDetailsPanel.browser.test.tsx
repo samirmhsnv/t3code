@@ -259,7 +259,7 @@ const machines = (["This Mac", "Server"] as const).map((label, index) => ({
 }));
 
 function Panel({
-  fixture,
+  fixture: _fixture,
   draftId,
   draftEnvMode,
   worktreePath,
@@ -296,8 +296,6 @@ function Panel({
       }}
     >
       <ThreadDetailsPanel
-        anchor={fixture.anchor}
-        handle={fixture.handle}
         environmentId={threadRef.environmentId}
         threadId={threadRef.threadId}
         projectId={ProjectId.make("project")}
@@ -379,7 +377,7 @@ it("shows a linked pull request in a folder that is not a git repository", async
     pullRequests: [linkedPullRequest],
   });
   await using _screen = await render(<Panel fixture={fixture} />);
-  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Environment" })).toBeVisible();
   await expect.element(page.getByText("#27513")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
 });
@@ -391,7 +389,7 @@ it("offers no Initialize Git before the server config says where No project live
     configLoaded: false,
   });
   await using _screen = await render(<Panel fixture={fixture} />);
-  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Environment" })).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Initialize Git" }))
     .not.toBeInTheDocument();

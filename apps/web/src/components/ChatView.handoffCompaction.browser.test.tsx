@@ -29,6 +29,13 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 
+/** Opens the full model picker the way a user does: model menu, More models, All models. */
+async function openAllModels(model: string) {
+  await page.getByRole("button", { name: `Model: ${model}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "More models" }).click();
+  await page.getByRole("menuitem", { name: "All models…" }).click();
+}
+
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -100,11 +107,13 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await openAllModels("Opus 4.6");
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Model: GPT-5.4", exact: true }))
+    .toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
   await userEvent.keyboard("{Escape}");
